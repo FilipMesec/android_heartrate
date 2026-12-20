@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Puls valni oblik (adaptive icon foreground, 108dp; crta unutar sigurne zone od 66dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M28.8,54.4 L41.4,54.4 L45.6,77.1 L51.2,30.9 L57.9,66.6 L62.7,43.5 L67.3,53.6 L78.5,53.6"
+        android:fillColor="#00000000"
+        android:strokeColor="#2F7FE0"
+        android:strokeWidth="5.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
