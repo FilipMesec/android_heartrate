@@ -14,6 +14,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.media.Image
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -35,13 +36,15 @@ data class Rgb(val r: Float, val g: Float, val b: Float)
 /**
  * Camera2 izvor PPG signala: stražnja kamera, torch uključen, ~30 fps, YUV_420_888 ImageReader.
  * Za svaki frame računa prosjek crvenog kanala u središnjem dijelu slike i javlja ga
- * zajedno sa senzorskim timestampom (Image.getTimestamp(), ns).
+ * zajedno sa senzorskim timestampom (Image.getTimestamp(), ns). Svaki [PREVIEW_EVERY]. frame
+ * daje i sićušnu sličicu za pregled ([onPreview]), bez dodatnog streama kamere.
  *
  * Sav rad s kamerom i obrada frameova odvija se na zasebnoj pozadinskoj niti.
  */
 class PpgCamera(
     context: Context,
     private val onSample: (timestampNs: Long, rgb: Rgb) -> Unit,
+    private val onPreview: (PreviewFrame) -> Unit,
     private val onInfo: (CameraInfo) -> Unit,
     private val onError: (String) -> Unit,
 ) {
@@ -124,6 +127,9 @@ class PpgCamera(
                     else -> "UNKNOWN"
                 }
                 onInfo(CameraInfo(cameraId, size, fps, tsSource))
+                logLenses(cameraId, chars)
+                val rotation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                var frameNo = 0
 
                 val r = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 4)
                 r.setOnImageAvailableListener({ rd ->
@@ -134,6 +140,9 @@ class PpgCamera(
                     } ?: return@setOnImageAvailableListener
                     try {
                         onSample(img.timestamp, centerRgbMean(img))
+                        if (gen == generation && frameNo++ % PREVIEW_EVERY == 0) {
+                            onPreview(preview(img, rotation))
+                        }
                     } finally {
                         img.close()
                     }
@@ -282,6 +291,18 @@ class PpgCamera(
         }
     }
 
+    /** Dijagnostika (logcat): je li odabrana kamera logička i koje fizičke leće koristi. */
+    private fun logLenses(cameraId: String, chars: CameraCharacteristics) {
+        fun focal(c: CameraCharacteristics) =
+            c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString()
+        val physical = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            chars.physicalCameraIds.joinToString { id ->
+                "$id (f=${runCatching { focal(cameraManager.getCameraCharacteristics(id)) }.getOrNull()} mm)"
+            }
+        } else ""
+        Log.d(TAG, "kamera $cameraId f=${focal(chars)} mm, fizičke: [$physical]")
+    }
+
     /** Najmanja YUV rezolucija koja je barem 320x240 – dovoljno za prosjek, malo posla po frameu. */
     private fun pickSize(chars: CameraCharacteristics): Size {
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
@@ -302,6 +323,14 @@ class PpgCamera(
 
     companion object {
         private const val TAG = "PpgCamera"
+
+        /** Pregled pri 30 fps osvježavamo ~10 puta u sekundi. */
+        private const val PREVIEW_EVERY = 3
+
+        private fun preview(img: Image, rotation: Int): PreviewFrame {
+            val (y, u, v) = img.planes.map { YuvPlane(it.buffer, it.rowStride, it.pixelStride) }
+            return yuvPreview(img.width, img.height, y, u, v, rotation)
+        }
 
         /**
          * Prosjeci R, G, B u središnjih 50% x 50% slike, iz YUV-a (BT.601 full range,

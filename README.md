@@ -7,8 +7,9 @@ Bez oglasa, bez interneta; jedina dozvola je kamera.
   uz stvarni timestamp senzora.
 - Zaključavanje AE/AWB kad je prst stabilan, band-pass 0,7–3,5 Hz, detekcija otkucaja
   (slope sum function), BPM iz medijana intervala, ocjena kvalitete signala.
-- Mjerenje zadanog trajanja (zadano 12 s) s konačnim rezultatom ili kontinuirano mjerenje.
-- Postavke (trajanje mjerenja, prikaz grafa) spremaju se lokalno.
+- Mjerenje traje 10 s i završava konačnim rezultatom.
+- Mutni pregled kamere pokazuje je li prst na pravoj leći.
+- Prsten pokazuje napredak mjerenja, a ispod broja otkucaja je krivulja pulsa (stvarni PPG signal).
 
 Kotlin, Jetpack Compose, minSdk 26.
 

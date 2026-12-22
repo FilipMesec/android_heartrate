@@ -2,27 +2,25 @@ package hr.heartrate.ppg
 
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +35,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -48,9 +53,12 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Trajanje mjerenja s konačnim rezultatom. */
+private const val DURATION_S = 10
+private const val DURATION_NS = DURATION_S * 1_000_000_000L
+
 @Composable
-fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
+fun MeasureScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val holder = remember { arrayOfNulls<PpgCamera>(1) }
@@ -65,6 +73,7 @@ fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
     /** Prst je maknut usred mjerenja zadanog trajanja. */
     var interrupted by remember { mutableStateOf(false) }
     var restartToken by remember { mutableIntStateOf(0) }
+    var preview by remember { mutableStateOf<PreviewFrame?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         var lastLog = 0L
@@ -82,6 +91,7 @@ fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
                         s.phase, s.bpm, s.quality, s.ibiCount))
                 }
             },
+            onPreview = { preview = it },
             onInfo = {},
             onError = { error = it },
         )
@@ -101,16 +111,15 @@ fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
         }
     }
 
-    val mode = settings.mode
-    val durationS = settings.durationS
     // Kamera (i torch) radi dok je zaslon aktivan, osim kad je mjerenje završilo s rezultatom.
-    val cameraOn = resumed && !(mode == MeasureMode.TIMED && result != null)
+    val cameraOn = resumed && result == null
 
-    LaunchedEffect(cameraOn, mode, restartToken) {
+    LaunchedEffect(cameraOn, restartToken) {
         val cam = holder[0] ?: return@LaunchedEffect
         if (cameraOn) {
             error = null
             interrupted = false
+            preview = null
             processor.reset()
             cam.start()
         } else {
@@ -120,9 +129,8 @@ fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
 
     // Mjerenje zadanog trajanja: trajanje se broji po timestampovima senzora od početka
     // neprekinute faze MEASURING; ako se prst makne, mjerenje kreće ispočetka.
-    LaunchedEffect(cameraOn, mode, durationS, restartToken) {
-        if (!cameraOn || mode != MeasureMode.TIMED) return@LaunchedEffect
-        val durNs = durationS * 1_000_000_000L
+    LaunchedEffect(cameraOn, restartToken) {
+        if (!cameraOn) return@LaunchedEffect
         var started = false
         while (true) {
             withFrameNanos { }
@@ -130,8 +138,8 @@ fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
             if (s.measuringSinceNs >= 0) {
                 started = true
                 interrupted = false
-                if (s.timestampNs - s.measuringSinceNs >= durNs) {
-                    result = processor.summarize(s.measuringSinceNs, s.measuringSinceNs + durNs)
+                if (s.timestampNs - s.measuringSinceNs >= DURATION_NS) {
+                    result = processor.summarize(s.measuringSinceNs, s.measuringSinceNs + DURATION_NS)
                     break
                 }
             } else if (started) {
@@ -149,118 +157,125 @@ fun MeasureScreen(settings: AppSettings, onOpenSettings: () -> Unit) {
     @Suppress("UNUSED_EXPRESSION") tick
     val st = processor.state
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("puls") },
-                actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Postavke")
-                    }
-                },
-            )
-        },
-    ) { pad ->
+    val res = result
+    val measuring = st.measuringSinceNs >= 0
+    val elapsed = if (measuring) st.timestampNs - st.measuringSinceNs else 0L
+    val progress = when {
+        res != null -> 1f
+        else -> (elapsed.toFloat() / DURATION_NS).coerceIn(0f, 0.999f)
+    }
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
-            Modifier.fillMaxSize().padding(pad).padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = mode == MeasureMode.TIMED,
-                    onClick = { settings.updateMode(MeasureMode.TIMED); result = null },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                ) { Text("Mjerenje $durationS s") }
-                SegmentedButton(
-                    selected = mode == MeasureMode.CONTINUOUS,
-                    onClick = { settings.updateMode(MeasureMode.CONTINUOUS); result = null },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                ) { Text("Kontinuirano") }
-            }
-
-            Spacer(Modifier.height(48.dp))
-
-            val res = result
-            val isFinal = mode == MeasureMode.TIMED && res != null
-            val bpm = if (isFinal) res!!.bpm else st.bpm
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    if (bpm.isNaN()) "--" else bpm.roundToInt().toString(),
-                    fontSize = 96.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isFinal || mode == MeasureMode.CONTINUOUS) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                )
-                Text(" otk/min", style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(bottom = 20.dp))
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            if (isFinal) {
-                Text(
-                    if (res!!.bpm.isNaN()) "Mjerenje nije uspjelo – signal nije bio dovoljno pravilan."
-                    else "Rezultat mjerenja ($durationS s)",
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = { result = null; restartToken++ }) { Text("Ponovi mjerenje") }
-            } else {
-                Text(
-                    statusText(st, mode, interrupted),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    color = statusColor(st),
-                )
-                if (mode == MeasureMode.TIMED) {
-                    val durNs = durationS * 1_000_000_000L
-                    val elapsed = if (st.measuringSinceNs >= 0) st.timestampNs - st.measuringSinceNs else 0L
-                    val frac = (elapsed.toFloat() / durNs).coerceIn(0f, 1f)
-                    Spacer(Modifier.height(24.dp))
-                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (st.measuringSinceNs >= 0)
-                            "još ${ceil((durNs - elapsed).coerceAtLeast(0) / 1e9).toInt()} s"
-                        else " ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) {
+                    Text("puls", Modifier.semantics { heading() },
+                        style = textStyle(18.sp, 24.sp, FontWeight.Medium))
+                }
+                Spacer(Modifier.height(80.dp))
+                PulseRing(progress) {
+                    if (res == null && !measuring) {
+                        CameraPreview(preview)
+                    } else {
+                        // Nakon završetka mjerenja kamera stoji, pa ostaje zadnja krivulja.
+                        Reading(
+                            bpm = res?.bpm ?: st.bpm,
+                            signal = processor.filtered.snapshot(CURVE_WINDOW_NS),
+                            measuringSinceNs = st.measuringSinceNs,
+                            modifier = Modifier.align(Alignment.TopCenter).offset(y = 48.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(48.dp))
+                Column(
+                    Modifier.padding(horizontal = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (res != null) {
+                        SecondaryText(
+                            if (res.bpm.isNaN()) "Mjerenje nije uspjelo – signal nije bio dovoljno pravilan."
+                            else "Rezultat mjerenja ($DURATION_S s)",
+                        )
+                    } else {
+                        val poor = measuring && st.quality == Quality.POOR
+                        Text(
+                            statusText(st, interrupted),
+                            style = textStyle(16.sp, 22.sp, FontWeight.Medium),
+                            color = if (poor) PulsColors.Error else PulsColors.Ink,
+                            textAlign = TextAlign.Center,
+                        )
+                        SecondaryText(
+                            when {
+                                measuring ->
+                                    "još ${ceil((DURATION_NS - elapsed).coerceAtLeast(0) / 1e9).toInt()} s"
+                                st.phase != Phase.NO_FINGER -> "Prst je na kameri"
+                                interrupted -> "Vrati prst na kameru"
+                                else -> "Pomiči prst dok krug ne postane crven"
+                            },
+                        )
+                    }
+                    error?.let { SecondaryText(it, PulsColors.Error) }
                 }
             }
-            error?.let {
-                Spacer(Modifier.height(16.dp))
-                Text(it, color = MaterialTheme.colorScheme.error)
-            }
-
-            if (settings.showGraph && !isFinal) {
-                Spacer(Modifier.height(32.dp))
-                val filt = processor.filtered.snapshot(WINDOW_NS)
-                val beats = processor.beats.snapshot(WINDOW_NS)
-                val tEnd = if (filt.size > 0) filt.t[filt.size - 1] else 0L
-                SignalGraph(filt, tEnd, beats, Color(0xFFFF5252), Modifier.fillMaxWidth().height(200.dp))
+            if (res != null) {
+                Button(
+                    onClick = { result = null; restartToken++ },
+                    modifier = Modifier
+                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = maxOf(48.dp, navBar + 16.dp))
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(28.dp),
+                ) { Text("Ponovi mjerenje", style = textStyle(16.sp, 22.sp, FontWeight.Medium)) }
             }
         }
     }
 }
 
-private fun statusText(s: PulseState, mode: MeasureMode, interrupted: Boolean): String = when {
-    s.phase == Phase.NO_FINGER && interrupted -> "Prst je maknut – mjerenje kreće ispočetka.\nVrati prst na kameru."
+/** Broj otkucaja s krivuljom, unutar prstena. */
+@Composable
+private fun Reading(bpm: Float, signal: SignalBuffer.Snapshot, measuringSinceNs: Long, modifier: Modifier) {
+    // Prsten je stalne veličine, pa tekst u njemu ne prati postavku veličine fonta.
+    val density = LocalDensity.current
+    fun fixed(size: Dp): TextUnit = with(density) { size.toSp() }
+
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            if (bpm.isNaN()) "--" else bpm.roundToInt().toString(),
+            style = textStyle(fixed(128.dp), fixed(128.dp), FontWeight.Light)
+                .copy(letterSpacing = fixed((-6).dp)),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text("otk/min", style = textStyle(fixed(16.dp), fixed(24.dp)), color = PulsColors.InkMuted)
+        Spacer(Modifier.height(8.dp))
+        PulseCurve(signal, measuringSinceNs)
+    }
+}
+
+@Composable
+private fun SecondaryText(text: String, color: Color = PulsColors.InkMuted) {
+    Text(text, style = textStyle(14.sp, 20.sp), color = color, textAlign = TextAlign.Center)
+}
+
+private fun textStyle(size: TextUnit, lineHeight: TextUnit, weight: FontWeight = FontWeight.Normal) = TextStyle(
+    fontFamily = Figtree,
+    fontSize = size,
+    lineHeight = lineHeight,
+    fontWeight = weight,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+)
+
+private fun statusText(s: PulseState, interrupted: Boolean): String = when {
+    s.phase == Phase.NO_FINGER && interrupted -> "Prst je maknut – mjerenje kreće ispočetka"
     s.phase == Phase.NO_FINGER -> "Stavi jagodicu prsta na stražnju kameru i bljeskalicu"
     s.phase == Phase.SETTLING -> "Prst otkriven – pripremam…"
     s.phase == Phase.STABILIZING -> "Drži prst mirno…"
     s.saturated -> "Promijeni pritisak prsta"
-    mode == MeasureMode.TIMED -> "Mjerim – drži prst mirno"
-    s.quality == Quality.GOOD -> "Dobar signal"
-    s.quality == Quality.FAIR -> "Prihvatljiv signal"
     s.quality == Quality.POOR -> "Loš signal – drži prst mirno, bez jakog pritiska"
-    else -> "Tražim otkucaje…"
-}
-
-@Composable
-private fun statusColor(s: PulseState): Color = when {
-    s.phase != Phase.MEASURING -> MaterialTheme.colorScheme.onSurfaceVariant
-    s.quality == Quality.POOR -> Color(0xFFF44336)
-    else -> MaterialTheme.colorScheme.onSurface
+    else -> "Mjerim – drži prst mirno"
 }
