@@ -186,7 +186,7 @@ fun MeasureScreen() {
                             bpm = res?.bpm ?: st.bpm,
                             signal = processor.filtered.snapshot(CURVE_WINDOW_NS),
                             measuringSinceNs = st.measuringSinceNs,
-                            modifier = Modifier.align(Alignment.TopCenter).offset(y = 48.dp),
+                            modifier = Modifier.align(Alignment.TopCenter).offset(y = 32.dp),
                         )
                     }
                 }
@@ -246,13 +246,13 @@ private fun Reading(bpm: Float, signal: SignalBuffer.Snapshot, measuringSinceNs:
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             if (bpm.isNaN()) "--" else bpm.roundToInt().toString(),
-            style = textStyle(fixed(128.dp), fixed(128.dp), FontWeight.Light)
-                .copy(letterSpacing = fixed((-6).dp)),
+            style = textStyle(fixed(96.dp), fixed(96.dp), FontWeight.Light)
+                .copy(letterSpacing = fixed((-4).dp)),
             maxLines = 1,
             softWrap = false,
         )
         Text("otk/min", style = textStyle(fixed(16.dp), fixed(24.dp)), color = PulsColors.InkMuted)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         PulseCurve(signal, measuringSinceNs)
     }
 }

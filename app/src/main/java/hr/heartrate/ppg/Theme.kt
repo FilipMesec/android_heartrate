@@ -11,8 +11,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 
-/** Boje dizajna "O5 · Breskva na bijelom". */
+/** Boje dizajna "O5 · Breskva na bijelom", s podlogom boje ljuske jajeta. */
 object PulsColors {
+    val Eggshell = Color(0xFFF0EAD6)
     val Ink = Color(0xFF4A3A34)
     val InkMuted = Color(0xFF75625A)
     val Track = Color(0xFFF3E3DA)
@@ -41,9 +42,9 @@ fun PulsTheme(content: @Composable () -> Unit) {
         colorScheme = lightColorScheme(
             primary = PulsColors.Ink,
             onPrimary = Color.White,
-            background = Color.White,
+            background = PulsColors.Eggshell,
             onBackground = PulsColors.Ink,
-            surface = Color.White,
+            surface = PulsColors.Eggshell,
             onSurface = PulsColors.Ink,
             onSurfaceVariant = PulsColors.InkMuted,
             error = PulsColors.Error,

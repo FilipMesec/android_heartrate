@@ -1,5 +1,5 @@
 <resources>
     <style name="Theme.Puls" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/eggshell</item>
     </style>
 </resources>
