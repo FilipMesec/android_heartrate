@@ -7,6 +7,7 @@ Bez oglasa, bez interneta; jedina dozvola je kamera.
   uz stvarni timestamp senzora.
 - Zaključavanje AE/AWB kad je prst stabilan, band-pass 0,7–3,5 Hz, detekcija otkucaja
   (slope sum function), BPM iz medijana intervala, ocjena kvalitete signala.
+- Novo mjerenje kreće automatski pri svakom otvaranju aplikacije (i povratku iz pozadine).
 - Mjerenje traje 10 s i završava konačnim rezultatom.
 - Mutni pregled kamere pokazuje je li prst na pravoj leći.
 - Prsten pokazuje napredak mjerenja, a ispod broja otkucaja je krivulja pulsa (stvarni PPG signal).

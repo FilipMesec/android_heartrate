@@ -98,6 +98,8 @@ fun MeasureScreen() {
         holder[0] = camera
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                // Svako otvaranje aplikacije (i povratak iz pozadine) kreće s novim mjerenjem.
+                Lifecycle.Event.ON_START -> result = null
                 Lifecycle.Event.ON_RESUME -> resumed = true
                 Lifecycle.Event.ON_PAUSE -> resumed = false
                 else -> {}
